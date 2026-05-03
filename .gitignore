@@ -1,0 +1,21 @@
+venv/
+__pycache__/
+*.pyc
+
+# Model weights (auto-downloaded, large)
+*.pt
+
+# Test outputs
+*.jpg
+*.png
+*.mp4
+*_annotated.*
+runs/
+
+# IDE
+.vscode/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
