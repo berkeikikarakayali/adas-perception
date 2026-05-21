@@ -1,0 +1,102 @@
+"""ADAS detection pipeline"""
+
+import argparse
+import time
+import cv2
+
+from detector import Detector
+from viz import draw_detections, draw_hud
+
+
+def process_video(input_path, output_path, model_name="yolov8l.pt",
+                  conf_threshold=0.4, show_preview=False):
+    detector = Detector(model_name=model_name, conf_threshold=conf_threshold)
+
+    cap = cv2.VideoCapture(input_path)
+    if not cap.isOpened():
+        print(f"Error: could not open {input_path}")
+        return
+
+    fps_in = cap.get(cv2.CAP_PROP_FPS)
+    width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+    print(f"Input: {width}x{height} @ {fps_in:.1f} fps, {total} frames")
+
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(output_path, fourcc, fps_in, (width, height))
+
+    # Warmup
+    ret, warmup = cap.read()
+    if ret:
+        detector.warmup(warmup)
+    cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+
+    frame_count = 0
+    start = time.time()
+    running_fps = 0.0
+
+    while True:
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        detections = detector.detect(frame)
+        draw_detections(frame, detections)
+
+        # HUD
+        hud_lines = [
+            f"Model: {model_name}",
+            f"FPS: {running_fps:.1f}",
+            f"Detections: {len(detections)}",
+        ]
+        draw_hud(frame, hud_lines)
+
+        out.write(frame)
+
+        if show_preview:
+            preview = cv2.resize(frame, None, fx=0.6, fy=0.6)
+            cv2.imshow("ADAS Detection (q to abort)", preview)
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
+
+        frame_count += 1
+        if frame_count % 30 == 0:
+            elapsed = time.time() - start
+            running_fps = frame_count / elapsed
+            print(f"Processed {frame_count}/{total} | "
+                  f"running fps: {running_fps:.1f}")
+
+    elapsed = time.time() - start
+    avg_fps = frame_count / max(elapsed, 1e-6)
+
+    cap.release()
+    out.release()
+    if show_preview:
+        cv2.destroyAllWindows()
+
+    print(f"\n=== Done ===")
+    print(f"Frames: {frame_count}")
+    print(f"Time:   {elapsed:.1f}s")
+    print(f"FPS:    {avg_fps:.1f}")
+    print(f"Output: {output_path}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="ADAS object detection on video")
+    parser.add_argument("input", help="Path to input video")
+    parser.add_argument("output", help="Path to output video")
+    parser.add_argument("--model", default="yolov8l.pt",
+                        help="YOLO model to use (default: yolov8l.pt)")
+    parser.add_argument("--conf", type=float, default=0.4,
+                        help="Confidence threshold (default: 0.4)")
+    parser.add_argument("--preview", action="store_true",
+                        help="Show live preview window")
+    args = parser.parse_args()
+
+    process_video(
+        args.input, args.output,
+        model_name=args.model,
+        conf_threshold=args.conf,
+        show_preview=args.preview,
+    )
