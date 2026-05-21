@@ -5,12 +5,14 @@ import time
 import cv2
 
 from detector import Detector
-from viz import draw_detections, draw_hud
+from viz import draw_detections, draw_hud, TrailManager, draw_trails
 
 
 def process_video(input_path, output_path, model_name="yolov8l.pt",
-                  conf_threshold=0.4, show_preview=False):
-    detector = Detector(model_name=model_name, conf_threshold=conf_threshold)
+                  conf_threshold=0.4, use_tracking=True, show_preview=False):
+    detector = Detector(model_name=model_name, 
+                        conf_threshold=conf_threshold,
+                        use_tracking=use_tracking,)
 
     cap = cv2.VideoCapture(input_path)
     if not cap.isOpened():
@@ -35,6 +37,7 @@ def process_video(input_path, output_path, model_name="yolov8l.pt",
     frame_count = 0
     start = time.time()
     running_fps = 0.0
+    trails = TrailManager(max_length=30) if use_tracking else None
 
     while True:
         ret, frame = cap.read()
@@ -42,6 +45,9 @@ def process_video(input_path, output_path, model_name="yolov8l.pt",
             break
 
         detections = detector.detect(frame)
+        if trails is not None:
+            trails.update(detections)
+            draw_trails(frame, trails)
         draw_detections(frame, detections)
 
         # HUD
@@ -90,6 +96,8 @@ if __name__ == "__main__":
                         help="YOLO model to use (default: yolov8l.pt)")
     parser.add_argument("--conf", type=float, default=0.4,
                         help="Confidence threshold (default: 0.4)")
+    parser.add_argument("--no-tracking", action="store_true",
+                        help="Disable ByteTrack tracking")
     parser.add_argument("--preview", action="store_true",
                         help="Show live preview window")
     args = parser.parse_args()
@@ -98,5 +106,6 @@ if __name__ == "__main__":
         args.input, args.output,
         model_name=args.model,
         conf_threshold=args.conf,
+        use_tracking=not args.no_tracking,
         show_preview=args.preview,
     )
