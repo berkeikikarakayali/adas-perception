@@ -5,11 +5,13 @@ import time
 import cv2
 
 from detector import Detector
+from lane_detector import LaneDetector
 from viz import draw_detections, draw_hud, TrailManager, draw_trails
 
 
 def process_video(input_path, output_path, model_name="yolov8l.pt",
-                  conf_threshold=0.4, use_tracking=True, show_preview=False):
+                  conf_threshold=0.4, use_tracking=True, 
+                  use_lanes=True, show_preview=False):
     detector = Detector(model_name=model_name, 
                         conf_threshold=conf_threshold,
                         use_tracking=use_tracking,)
@@ -18,7 +20,9 @@ def process_video(input_path, output_path, model_name="yolov8l.pt",
     if not cap.isOpened():
         print(f"Error: could not open {input_path}")
         return
-
+    lane = LaneDetector() if use_lanes else None
+    trails = TrailManager(max_length=30) if use_tracking else None
+    
     fps_in = cap.get(cv2.CAP_PROP_FPS)
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -37,13 +41,22 @@ def process_video(input_path, output_path, model_name="yolov8l.pt",
     frame_count = 0
     start = time.time()
     running_fps = 0.0
-    trails = TrailManager(max_length=30) if use_tracking else None
+    lane_status = "—"
 
     while True:
         ret, frame = cap.read()
         if not ret:
             break
-
+        
+        #lane detection
+        if lane is not None:
+            lane_result = lane.detect(frame)
+            frame = lane_result.draw_on(frame)
+            lane_status = "both" if lane_result.has_both_lanes else "partial"
+        else:
+            lane_result = None
+        
+        #object detection
         detections = detector.detect(frame)
         if trails is not None:
             trails.update(detections)
@@ -92,14 +105,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="ADAS object detection on video")
     parser.add_argument("input", help="Path to input video")
     parser.add_argument("output", help="Path to output video")
-    parser.add_argument("--model", default="yolov8l.pt",
-                        help="YOLO model to use (default: yolov8l.pt)")
-    parser.add_argument("--conf", type=float, default=0.4,
-                        help="Confidence threshold (default: 0.4)")
-    parser.add_argument("--no-tracking", action="store_true",
-                        help="Disable ByteTrack tracking")
-    parser.add_argument("--preview", action="store_true",
-                        help="Show live preview window")
+    parser.add_argument("--model", default="yolov8l.pt")
+    parser.add_argument("--conf", type=float, default=0.4)
+    parser.add_argument("--no-tracking", action="store_true")
+    parser.add_argument("--no-lanes", action="store_true")
+    parser.add_argument("--preview", action="store_true")
     args = parser.parse_args()
 
     process_video(
